@@ -100,3 +100,40 @@ regions by construction).
 | Spectral (kNN graph) |          5 |         0     |        0.351 |            0.745 |        0.574 |           0.396 |          0.164 |      17.4 |
 | HDBSCAN (no K)       |          5 |         0.377 |        0.546 |            0.429 |      nan     |           0.309 |          0.381 |       1.5 |
 | GNN (DMoN)           |          5 |         0     |        0.173 |            1.161 |        0.778 |           0.241 |          0.345 |      29.1 |
+
+## Dataset check
+
+All nine Olist tables are in `data/` locally (not committed). Checked on 2026-12-14:
+
+| Table | Rows | Notes |
+|---|---|---|
+| geolocation | 1,000,163 | 42 points outside Brazil, 28% duplicate coordinates |
+| customers | 99,441 | 96,096 unique people (`customer_unique_id`) |
+| orders | 99,441 | 2016-09 → 2018-10; 97% delivered; nulls are undelivered dates |
+| order_items | 112,650 | every row joins to an order, product and seller |
+| order_payments | 103,886 | |
+| order_reviews | 100,000 | 827 review ids cover more than one order (Kaggle quirk, not corruption): join on `order_id` |
+| products | 32,951 | |
+| sellers | 3,095 | 23 states; 60% in São Paulo |
+| category translation | 71 | |
+
+## Next steps
+
+The obvious graph, customers ↔ sellers, is a poor fit as-is: **97% of customers bought from only one
+seller**, so most customer nodes are leaves with a single edge and a GNN has little structure to
+learn from. These steps work around that:
+
+1. **Seller similarity graph.** Make sellers the nodes (3,095) and link two sellers when they sell
+   in the same product categories to customers in the same zip-prefix areas. Node features: category
+   mix, mean price and freight, review score, delivery delay, seller state.
+2. **Cluster it with DMoN and compare with geography.** Reuse `src/gnn.py`. Measure how far the trading
+   communities differ from the geographic clusters (ARI vs seller state, vs the K-Means regions here),
+   since only 36% of purchases are within the buyer's own state.
+3. **Baselines first.** K-Means on the same seller features without the graph, and spectral clustering
+   on the same graph. The GNN only earns its place if it beats both.
+4. **State-to-state flow graph.** A 27-node weighted graph of who buys from where (São Paulo sells
+   to the whole country). Small enough to visualise, and a sanity check for the seller communities.
+5. **Use the clusters for something.** Join them to delivery delay and review score: do some seller
+   communities ship late and get worse reviews? That turns clustering into an actionable finding.
+6. **Stretch: link prediction.** Train a GNN to predict which category a region will buy next, which
+   is where the graph structure gives information that coordinates can't.
