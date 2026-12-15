@@ -13,7 +13,7 @@ and compares five methods, including an actual graph neural network.
 | 1 | Titled "Clustering with GNN" but contains **no GNN**: only K-Means and GMM run | The core of the assignment is missing | `src/gnn.py`: DMoN (Deep Modularity Networks), a GCN trained to maximise graph modularity on a kNN graph of the points |
 | 2 | Spectral clustering is written but **entirely commented out** | Third method never ran | `SpectralClustering` on a sparse kNN affinity graph, runs in seconds |
 | 3 | That spectral code had bugs: `metrix=` instead of `metric=`, `k` undefined in `transformToSpectral`, loop from 1 drops an eigenvector (K-1 dims), removed NumPy APIs `np.float` / `np.asscalar` | Would crash or give wrong embeddings | Replaced with the library implementation |
-| 4 | Dense N×N similarity matrix (double Python loop) on ~1M rows | 10¹² entries, ~8 TB: the likely reason it was abandoned | Deduplicate, then sample 20k points; sparse kNN graphs (≈ N·k edges) |
+| 4 | Dense N×N similarity matrix (double Python loop) on 1,000,163 rows | 10¹² entries, ~8 TB: the likely reason it was abandoned | Deduplicate, then sample 20k points; sparse kNN graphs (≈ N·k edges) |
 | 5 | No cleaning: the raw file has points in Europe, Asia and the ocean, plus heavy duplicate coordinates | Outliers drag K-Means centroids; duplicates over-weight big cities | Brazil bounding-box filter and coordinate de-duplication, with counts reported |
 | 6 | Plots latitude on the x-axis | Brazil appears rotated 90° | Longitude on x, latitude on y, equal aspect |
 | 7 | Euclidean distance on raw degrees | One degree of longitude is shorter than one of latitude away from the equator | Equirectangular projection to kilometres |
@@ -45,33 +45,40 @@ Options: `--k 5` (clusters to compare at; 5 = macro-regions), `--sample 20000`, 
 
 ## Results
 
-> **Status:** the numbers below are from `--synthetic` data (points scattered around the 27 state
-> capitals, with injected outliers and duplicates), because the Kaggle file needs a login to download.
-> They prove the pipeline end to end; put the real CSV in `data/` and rerun to get real results.
+Real data: `olist_geolocation_dataset.csv` (Kaggle, 61 MB, SHA-256 `b514f6fc…6d88d6`).
+1,000,163 rows → 42 outside Brazil removed → 718,430 unique coordinates (28% of rows were
+duplicates) → 20,000 sampled (seed 0). Best K by silhouette: 2; by GMM BIC: 12. Methods compared at K = 5.
 
 | method               |   clusters |   noise_share |   silhouette |   davies_bouldin |   modularity |   ARI_vs_region |   ARI_vs_state |   seconds |
 |:---------------------|-----------:|--------------:|-------------:|-----------------:|-------------:|----------------:|---------------:|----------:|
-| K-Means              |          5 |         0     |        0.479 |            0.743 |        0.544 |           0.893 |          0.369 |       0.1 |
-| GMM                  |          5 |         0     |        0.493 |            0.75  |        0.467 |           0.81  |          0.343 |       0.1 |
-| Spectral (kNN graph) |          5 |         0     |        0.387 |            0.851 |        0.643 |           0.602 |          0.349 |      18.5 |
-| HDBSCAN (no K)       |          5 |         0.377 |        0.546 |            0.429 |      nan     |           0.309 |          0.381 |       1.5 |
-| GNN (DMoN)           |          5 |         0     |        0.206 |            1.117 |        0.786 |           0.298 |          0.377 |      13.8 |
+| K-Means              |          5 |         0     |        0.469 |            0.855 |        0.665 |           0.652 |          0.588 |       0.1 |
+| GMM                  |          5 |         0     |        0.205 |            1.195 |        0.724 |           0.32  |          0.262 |       0.5 |
+| Spectral (kNN graph) |          5 |         0     |        0.316 |            0.97  |        0.745 |           0.343 |          0.422 |      11.4 |
+| HDBSCAN (no K)       |         12 |         0.468 |        0.803 |            0.214 |      nan     |           0.07  |          0.237 |       1.6 |
+| GNN (DMoN)           |          5 |         0     |        0.337 |            0.893 |        0.791 |           0.332 |          0.436 |      31.8 |
 
-![clusters](results/synthetic/clusters.png)
+![clusters](results/clusters.png)
+
+![model selection](results/model_selection.png)
 
 ### What the comparison shows
 
-- **The GNN wins its own objective and loses on geometry.** DMoN reaches modularity 0.786 on the
-  kNN graph, far above K-Means (0.544) and spectral (0.643), so the model trains correctly. But
-  modularity rewards cutting the graph where few edges cross, not compact or region-shaped
-  clusters, so its silhouette (0.21) and ARI vs regions (0.30) are the lowest.
-- **On 2-D coordinates, simple wins.** K-Means and GMM are 100× faster and match the macro-regions
-  best. (On synthetic data that is partly by construction: the points were generated around capitals.)
-- **HDBSCAN finds the dense metro areas** (best silhouette and Davies-Bouldin) but labels 38% of
-  points as noise, so it answers a different question: "where are the hubs?", not "split the country".
-- **Choosing K needs evidence, not eyeballing.** Silhouette prefers K = 2 and BIC keeps improving
-  up to 12; neither supports the original K = 4. Pick K from the business question (5 regions
-  for logistics, 27 for states) and report the metrics.
+- **K-Means matches Brazil's regions best** (ARI 0.65 vs the 5 macro-regions, 0.59 vs states) and
+  runs in 0.1 s. On 2-D coordinates, the simplest method is the strongest baseline.
+- **The GNN wins its own objective.** DMoN has the highest modularity (0.79) on the shared kNN
+  graph, so it trains correctly. But modularity rewards cutting where few edges cross, not
+  region-shaped clusters, so it is mid-pack on silhouette (0.34) and ARI (0.33).
+- **The GNN behaves like a learned spectral cut.** Spectral clustering on the same graph lands close
+  to it (modularity 0.75, ARI 0.34) in a third of the time.
+- **GMM spends one component on the São Paulo metro.** Full covariances let it fit a tiny, very
+  dense Gaussian there, which drags its silhouette down to 0.21.
+- **HDBSCAN answers a different question.** It finds 12 metro hubs (silhouette 0.80) but marks 47%
+  of points as noise: "where are the hubs?", not "split the country".
+- **K = 4 from the original had no support.** Silhouette prefers 2 and BIC keeps improving up to 12.
+  Choose K from the use case (5 regions for logistics, 27 for states) and report the metrics.
+- **Graph connectivity matters.** With 10 neighbours the real kNN graph falls into 9 pieces; spectral
+  then spent its clusters on tiny islands (modularity 0.02, 346 s). 30 neighbours gives one
+  connected graph (`GRAPH_K` in `src/run.py`).
 
 ### When a GNN is the right tool here
 
@@ -79,3 +86,17 @@ A GNN earns its cost when edges carry information that coordinates don't. For Ol
 the other tables: a customer–seller graph from orders, with node features such as product
 categories, review scores and freight cost. Clustering *that* graph finds trading communities
 that a map can't show. That is the natural next step for this repo.
+
+### Pipeline check on synthetic data
+
+`--synthetic` generates points around the 27 state capitals with injected outliers and duplicates,
+so the code can be tested without the download. Its numbers are not results (K-Means matches the
+regions by construction).
+
+| method               |   clusters |   noise_share |   silhouette |   davies_bouldin |   modularity |   ARI_vs_region |   ARI_vs_state |   seconds |
+|:---------------------|-----------:|--------------:|-------------:|-----------------:|-------------:|----------------:|---------------:|----------:|
+| K-Means              |          5 |         0     |        0.479 |            0.743 |        0.546 |           0.893 |          0.369 |       0.1 |
+| GMM                  |          5 |         0     |        0.493 |            0.75  |        0.471 |           0.81  |          0.343 |       0.1 |
+| Spectral (kNN graph) |          5 |         0     |        0.351 |            0.745 |        0.574 |           0.396 |          0.164 |      17.4 |
+| HDBSCAN (no K)       |          5 |         0.377 |        0.546 |            0.429 |      nan     |           0.309 |          0.381 |       1.5 |
+| GNN (DMoN)           |          5 |         0     |        0.173 |            1.161 |        0.778 |           0.241 |          0.345 |      29.1 |

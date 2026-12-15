@@ -49,7 +49,7 @@ def synthetic(n=60_000, seed=0):
 
 def load(path=None, n_sample=20_000, seed=0):
     """Return (clean sampled frame, cleaning stats). Adds x_km / y_km (equirectangular projection)."""
-    raw = synthetic(seed=seed) if path is None else pd.read_csv(path)
+    raw = synthetic(seed=seed) if path is None else pd.read_csv(path, dtype={"geolocation_zip_code_prefix": str})
     stats = {"rows_raw": len(raw)}
     df = raw.dropna(subset=["geolocation_lat", "geolocation_lng"])
     inside = df.geolocation_lat.between(*LAT_RANGE) & df.geolocation_lng.between(*LNG_RANGE)

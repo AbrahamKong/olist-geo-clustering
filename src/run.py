@@ -22,6 +22,9 @@ from sklearn.mixture import GaussianMixture  # noqa: E402
 import data  # noqa: E402
 import gnn  # noqa: E402
 
+# Neighbours per point in the shared graph. 10 leaves the real data in 9 pieces (spectral then
+# spends clusters on tiny islands); 30 makes it one connected graph.
+GRAPH_K = 30
 DEFAULT_CSV = Path(__file__).resolve().parent.parent / "data" / "olist_geolocation_dataset.csv"
 
 
@@ -88,12 +91,12 @@ def main():
         "K-Means": lambda: KMeans(n_clusters=a.k, n_init=10, random_state=a.seed).fit_predict(xy),
         "GMM": lambda: GaussianMixture(n_components=a.k, n_init=3, random_state=a.seed).fit(xy).predict(xy),
         "Spectral (kNN graph)": lambda: SpectralClustering(
-            n_clusters=a.k, affinity="nearest_neighbors", n_neighbors=10, assign_labels="cluster_qr",
+            n_clusters=a.k, affinity="nearest_neighbors", n_neighbors=GRAPH_K, assign_labels="cluster_qr",
             random_state=a.seed).fit_predict(xy),
         "HDBSCAN (no K)": lambda: HDBSCAN(min_cluster_size=max(50, len(xy) // 100)).fit_predict(xy),
-        "GNN (DMoN)": lambda: gnn.fit_predict(xy, a.k, seed=a.seed),
+        "GNN (DMoN)": lambda: gnn.fit_predict(xy, a.k, k=GRAPH_K, seed=a.seed),
     }
-    adj = gnn.knn_adjacency(xy, 10)
+    adj = gnn.knn_adjacency(xy, GRAPH_K)
     rows, labels = [], {}
     for name, fn in methods.items():
         t = time.time()
